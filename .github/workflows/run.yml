@@ -1,0 +1,51 @@
+name: run
+
+on:
+  workflow_dispatch:
+    inputs:
+      payload:
+        description: sealed payload file in payloads/
+        required: true
+      shards:
+        description: JSON list of shard numbers, e.g. [0,1,2]
+        required: true
+        default: "[0]"
+
+permissions:
+  contents: read
+
+jobs:
+  shard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        shard: ${{ fromJSON(inputs.shards) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: setup
+        run: python -m pip install -q cryptography==51.0.1
+      - name: open
+        env:
+          RUNNER_KEY: ${{ secrets.RUNNER_KEY }}
+        run: |
+          python tool/box.py open "payloads/${{ inputs.payload }}" /tmp/p.tgz env:RUNNER_KEY
+          mkdir -p /tmp/w /tmp/out
+          tar xzf /tmp/p.tgz -C /tmp/w
+          rm /tmp/p.tgz
+      - name: work
+        run: bash /tmp/w/run.sh "${{ matrix.shard }}" /tmp/out > /tmp/out/log.txt 2>&1 || echo "exit $?" >> /tmp/out/log.txt
+      - name: seal
+        run: |
+          tar czf /tmp/r.tgz -C /tmp/out .
+          python tool/box.py seal /tmp/r.tgz "r-${{ matrix.shard }}.box" keys/readers/*.pub
+      - uses: actions/upload-artifact@v4
+        with:
+          name: r-${{ matrix.shard }}
+          path: r-${{ matrix.shard }}.box
+          retention-days: 1
