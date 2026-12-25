@@ -24,7 +24,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      max-parallel: 12
+      max-parallel: 20
       matrix:
         shard: ${{ fromJSON(inputs.shards) }}
     steps:
